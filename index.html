@@ -2000,6 +2000,16 @@ function sessionAnswer(type){
   daily[bkField2]=daily[bkField2]||{};
   daily[bkField2][key]=(daily[bkField2][key]||0)+1;
   stow(DK,daily);
+  // 教材のdone数を更新（○のときだけ進捗を+1）
+  if(type==='○'){
+    exams=exams.map(ex=>({...ex,subjects:ex.subjects.map(s=>({...s,textbooks:s.textbooks.map(tb2=>{
+      if(s.name!==sub||tb2.name!==book)return tb2;
+      const newDone=Math.min(tb2.total,(tb2.done||0)+1);
+      const log={...(tb2.todayLog||{})};log[today]=(log[today]||0)+1;
+      return{...tb2,done:newDone,todayLog:log};
+    })}))}));
+    stow(EXAMSK,exams);syncCloud({exams});
+  }
   sessionLastAns={type,pno,sub,book,prevMemo:memo};
   sessionCount++;
   sessionCounts[type==='○'?'ok':type==='△'?'tri':'ng']++;
