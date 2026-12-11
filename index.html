@@ -648,8 +648,11 @@ $('auth-submit-btn').onclick=async()=>{
       // 登録後は自動ログインされ onAuthStateChange が呼ばれる
     }
   }catch(e){
-    const msgs={'auth/user-not-found':'メールアドレスまたはパスワードが正しくありません','auth/wrong-password':'メールアドレスまたはパスワードが正しくありません','auth/email-already-in-use':'このメールアドレスは既に使われています','auth/invalid-email':'メールアドレスの形式が正しくありません','auth/weak-password':'パスワードは6文字以上にしてください'};
-    errEl.textContent=msgs[e.code]||e.message;
+    const badLogin='メールアドレスまたはパスワードが正しくありません（初めての場合は「新規登録」から登録してください）';
+    const msgs={'auth/user-not-found':badLogin,'auth/wrong-password':badLogin,'auth/invalid-credential':badLogin,'auth/invalid-login-credentials':badLogin,'auth/email-already-in-use':'このメールアドレスは既に使われています','auth/invalid-email':'メールアドレスの形式が正しくありません','auth/weak-password':'パスワードは6文字以上にしてください','auth/missing-password':'パスワードを入力してください','auth/too-many-requests':'試行回数が多すぎます。しばらく待ってからもう一度お試しください','auth/network-request-failed':'通信できませんでした。電波の良いところでもう一度お試しください','auth/operation-not-allowed':'ログイン方法の設定が有効になっていません（Firebaseの設定を確認してください）','auth/unauthorized-domain':'このサイトのドメインがFirebaseで許可されていません（Firebaseの設定を確認してください）'};
+    errEl.textContent=msgs[e.code]||('エラー: '+e.message);
+  }finally{
+    // 成功してもボタンを元に戻す（ログアウト後に再ログインできなくなるのを防ぐ）
     $('auth-submit-btn').textContent=authMode==='login'?'ログイン':'新規登録';$('auth-submit-btn').disabled=false;
   }
 };
@@ -689,14 +692,24 @@ async function cloudLoad(){
   try{
     const doc=await db.collection('study_data').doc(currentUser.uid).get();
     if(doc.exists)return doc.data();
-  }catch(e){console.error('cloudLoad error',e);}
-  return null;
+    return null; // クラウドにまだデータがない
+  }catch(e){console.error('cloudLoad error',e);cloudError(e);return undefined;} // 読めなかった
+
 }
 async function cloudSave(payload){
   if(!currentUser)return;
   try{
     await db.collection('study_data').doc(currentUser.uid).set({...payload,updated_at:new Date().toISOString()});
-  }catch(e){console.error('cloudSave error',e);}
+  }catch(e){console.error('cloudSave error',e);cloudError(e);}
+}
+// 同期エラーを画面に出す（同じ種類のエラーは1回だけ）
+let _cloudErrShown=false;
+function cloudError(e){
+  if(_cloudErrShown)return;_cloudErrShown=true;
+  const denied=e&&(e.code==='permission-denied'||/permission/i.test(e.message||''));
+  alert(denied
+    ?'クラウドに保存できませんでした（Firestoreのルールで拒否されています）。\nこの端末には保存されています。'
+    :'クラウドとの同期に失敗しました。この端末には保存されています。\n'+(e&&e.message||''));
 }
 function getPayload(){return{mistakes,exams,themeColor,reviewInterval};}
 let sbTimer=null;
@@ -764,6 +777,9 @@ async function initApp(user){
       if(cd.themeColor)applyTheme(cd.themeColor);
       if(cd.reviewInterval){reviewInterval=cd.reviewInterval;stow(RIVK,reviewInterval);}
       renderAll();
+    }else if(cd===null){
+      // クラウドがまだ空なら（読み込み失敗のときは上書きしない）、この端末の記録をアップロードしておく
+      syncNow();
     }
   }
 }
